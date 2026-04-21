@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>نظام طلبات أركان الشفاء - النسخة النهائية</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        :root { --primary: #1a3a5f; --whatsapp: #25D366; --bg: #f4f7f6; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background-color: var(--bg); margin: 0; padding: 15px; }
+        .card { background: #fff; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); max-width: 1350px; margin: auto; }
+        
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 15px; margin-bottom: 20px; }
+        input, select { padding: 10px; border: 1px solid #ccc; border-radius: 6px; width: 100%; box-sizing: border-box; }
+        
+        .sizes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(65px, 1fr)); gap: 8px; background: #f9f9f9; padding: 15px; border-radius: 8px; border: 1px solid #eee; }
+        .size-item { display: flex; flex-direction: column; align-items: center; font-size: 11px; font-weight: bold; }
+        .size-item input { text-align: center; padding: 4px; margin-top: 4px; }
+
+        .btn { border: none; padding: 12px; border-radius: 6px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 10px; }
+        .btn-add { background: var(--primary); color: white; font-size: 16px; }
+        .btn-pdf { background: #e67e22; color: white; font-size: 16px; margin-top: 20px; }
+        
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 12px; background: #fff; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: center; }
+        th { background: var(--primary); color: white; }
+
+        #pdf-template { display: none; }
+        .print-only { padding: 30px; color: #000; }
+        .pdf-table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        .pdf-table th, .pdf-table td { border: 1px solid #000; padding: 4px; text-align: center; font-size: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2 style="text-align:center; color:var(--primary);">مؤسسة أركان الشفاء - نظام إدخال الطلبيات</h2>
+    <form id="orderForm">
+        <div class="form-grid">
+            <div><label>رقم الصنف</label><input type="text" id="code" required placeholder="مثال: 105"></div>
+            <div><label>النوع (البيان)</label><input type="text" id="desc" required placeholder="مثال: سروال أصيل"></div>
+            <div>
+                <label>الوحدة</label>
+                <select id="unit">
+                    <option value="درزن">درزن</option>
+                    <option value="حبة">حبة</option>
+                    <option value="طقم">طقم</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="sizes-grid" id="sizes-inputs"></div>
+        <button type="submit" class="btn btn-add">إضافة الصنف للقائمة ✅</button>
+    </form>
+
+    <div style="overflow-x: auto;">
+        <table id="mainTable">
+            <thead>
+                <tr id="header-row">
+                    <th>الصنف</th><th>البيان</th><th>الوحدة</th>
+                    <th>الإجمالي</th><th>حذف</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <button class="btn btn-pdf" onclick="generatePDFAndNotify()">
+        حفظ الطلبية PDF وإرسالها للواتساب (+966576265589) 📄📱
+    </button>
+</div>
+
+<div id="pdf-template">
+    <div class="print-only">
+        <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #000; padding-bottom: 10px;">
+            <div style="text-align: right; font-weight: bold;">مؤسسة أركان الشفاء<br>للملابس الرجالية</div>
+            <div style="text-align: center;"><h2>طـلـبـيـة بـضـاعـة</h2></div>
+            <div style="text-align: left;">التاريخ: <span id="pdf-date"></span></div>
+        </div>
+        <table class="pdf-table" id="pdf-table-content"></table>
+        <div style="margin-top: 40px; display: flex; justify-content: space-between; font-weight: bold;">
+            <div>توقيع مقدم الطلب: ....................</div>
+            <div>اعتماد الإدارة: ....................</div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const MY_PHONE = "966576265589";
+    const sizes = ['18','20','22','24','26','28','30','S','M','L','XL','XXL','3XL','4XL'];
+    let orders = [];
+
+    // إنشاء مدخلات المقاسات ورأس الجدول
+    const sizesContainer = document.getElementById('sizes-inputs');
+    const headerRow = document.getElementById('header-row');
+    const totalPos = headerRow.children.length - 2;
+
+    sizes.forEach(s => {
+        sizesContainer.innerHTML += `<div class="size-item"><label>${s}</label><input type="number" id="s-${s}" value="0" min="0"></div>`;
+        const th = document.createElement('th');
+        th.innerText = s;
+        headerRow.insertBefore(th, headerRow.children[totalPos + (sizes.indexOf(s))]);
+    });
+
+    document.getElementById('orderForm').onsubmit = (e) => {
+        e.preventDefault();
+        const item = {
+            code: document.getElementById('code').value,
+            desc: document.getElementById('desc').value,
+            unit: document.getElementById('unit').value,
+            quantities: {}
+        };
+        sizes.forEach(s => item.quantities[s] = parseInt(document.getElementById(`s-${s}`).value) || 0);
+        orders.push(item);
+        renderTable();
+        e.target.reset();
+        sizes.forEach(s => document.getElementById(`s-${s}`).value = 0);
+    };
+
+    function renderTable() {
+        const tbody = document.querySelector('#mainTable tbody');
+        tbody.innerHTML = "";
+        orders.forEach((item, index) => {
+            let total = Object.values(item.quantities).reduce((a, b) => a + b, 0);
+            let row = `<tr><td>${item.code}</td><td>${item.desc}</td><td>${item.unit}</td>`;
+            sizes.forEach(s => row += `<td>${item.quantities[s]}</td>`);
+            row += `<td><strong>${total}</strong></td><td><button style="background:red; color:white; border:none; padding:4px 8px; border-radius:4px; cursor:pointer;" onclick="orders.splice(${index},1);renderTable()">حذف</button></td></tr>`;
+            tbody.innerHTML += row;
+        });
+    }
+
+    function generatePDFAndNotify() {
+        if (orders.length === 0) return alert("يرجى إضافة أصناف أولاً!");
+        const dateStr = new Date().toLocaleDateString('ar-SA');
+        document.getElementById('pdf-date').innerText = dateStr;
+
+        let pdfHtml = `<thead><tr><th>الصنف</th><th>البيان</th><th>الوحدة</th>`;
+        sizes.forEach(s => pdfHtml += `<th>${s}</th>`);
+        pdfHtml += `<th>الإجمالي</th></tr></thead><tbody>`;
+        
+        orders.forEach(item => {
+            let total = Object.values(item.quantities).reduce((a, b) => a + b, 0);
+            pdfHtml += `<tr><td>${item.code}</td><td>${item.desc}</td><td>${item.unit}</td>`;
+            sizes.forEach(s => pdfHtml += `<td>${item.quantities[s]}</td>`);
+            pdfHtml += `<td>${total}</td></tr>`;
+        });
+        pdfHtml += `</tbody>`;
+        document.getElementById('pdf-table-content').innerHTML = pdfHtml;
+
+        const element = document.getElementById('pdf-template');
+        element.style.display = 'block';
+        
+        const opt = {
+            margin: 5,
+            filename: `طلبية_اركان_الشفاء_${dateStr}.pdf`,
+            html2canvas: { scale: 2 },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
+        };
+
+        html2pdf().set(opt).from(element).save().then(() => {
+            element.style.display = 'none';
+            setTimeout(() => {
+                const msg = encodeURIComponent(`تم إرسال طلبية جديدة (مرفق ملف PDF).`);
+                alert("تم تحميل ملف PDF. سيتم فتح واتساب الآن، قم بإرفاق الملف وإرساله.");
+                window.open(`https://wa.me/${MY_PHONE}?text=${msg}`, '_blank');
+            }, 1200);
+        });
+    }
+</script>
+
+</body>
+</html>
